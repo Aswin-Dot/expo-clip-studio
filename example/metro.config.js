@@ -1,0 +1,13 @@
+// Lets the example app use the library straight from the parent folder.
+const { getDefaultConfig } = require('expo/metro-config');
+const path = require('path');
+
+const root = path.resolve(__dirname, '..');
+const config = getDefaultConfig(__dirname);
+
+config.watchFolders = [root];
+config.resolver.nodeModulesPaths = [path.resolve(__dirname, 'node_modules')];
+config.resolver.disableHierarchicalLookup = true;
+config.resolver.extraNodeModules = { 'expo-clip-studio': root };
+
+module.exports = config;

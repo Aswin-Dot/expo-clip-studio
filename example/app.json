@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Clip Studio",
+    "slug": "expo-clip-studio-example",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "dev.aswinraj.clipstudio.example",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "dev.aswinraj.clipstudio.example"
+    },
+    "plugins": [
+      ["expo-image-picker", { "photosPermission": "Pick a video to trim." }],
+      "expo-video"
+    ]
+  }
+}

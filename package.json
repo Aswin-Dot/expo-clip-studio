@@ -1,0 +1,68 @@
+{
+  "name": "expo-clip-studio",
+  "version": "0.1.0",
+  "description": "Trim a video, pick a cover frame and apply a colour filter on iOS and Android. A native Expo module plus ready-made React Native screens.",
+  "main": "build/index.js",
+  "types": "build/index.d.ts",
+  "react-native": "src/index.ts",
+  "files": [
+    "build",
+    "src",
+    "ios",
+    "android",
+    "expo-module.config.json",
+    "!**/__tests__",
+    "!android/build",
+    "!ios/build"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": [
+    "react-native",
+    "expo",
+    "expo-module",
+    "video",
+    "trim",
+    "video-editor",
+    "thumbnail",
+    "cover",
+    "filter",
+    "ios",
+    "android"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Aswin-Dot/expo-clip-studio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Aswin-Dot/expo-clip-studio/issues"
+  },
+  "homepage": "https://github.com/Aswin-Dot/expo-clip-studio#readme",
+  "author": "Aswin Raj (https://aswin-dot.github.io/portfolio/)",
+  "license": "MIT",
+  "peerDependencies": {
+    "expo": ">=53.0.0",
+    "expo-video": ">=2.0.0",
+    "react": "*",
+    "react-native": "*"
+  },
+  "peerDependenciesMeta": {
+    "expo-video": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.0",
+    "expo": "^58.1.0",
+    "expo-modules-core": "^58.2.0",
+    "expo-video": "^58.0.14",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "typescript": "~5.9.2",
+    "vitest": "^3.2.4"
+  }
+}
