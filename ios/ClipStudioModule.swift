@@ -35,20 +35,33 @@ enum ClipStudioError: Error, CustomStringConvertible {
   }
 }
 
+private final class SessionBox: @unchecked Sendable {
+  let session: AVAssetExportSession
+  init(_ session: AVAssetExportSession) { self.session = session }
+}
+
 public class ClipStudioModule: Module {
-  private let ciContext = CIContext(options: nil)
+  // No colour management: the matrix runs on the encoded values, the way the
+  // TypeScript filters are defined and the way Android applies them. With
+  // Core Image's default linear working space every filter came out lighter
+  // on iOS than on Android.
+  private static let ciContext = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
 
   public func definition() -> ModuleDefinition {
     Name("ClipStudio")
 
-    AsyncFunction("getInfo") { (uri: String) -> [String: Any?] in
+    AsyncFunction("getInfo") { (uri: String) async throws -> [String: Any?] in
       let url = try Self.fileURL(uri)
       let asset = AVURLAsset(url: url)
-      guard let track = asset.tracks(withMediaType: .video).first else { throw ClipStudioError.noVideoTrack }
-      let size = track.naturalSize.applying(track.preferredTransform)
+      guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+        throw ClipStudioError.noVideoTrack
+      }
+      let (naturalSize, transform) = try await track.load(.naturalSize, .preferredTransform)
+      let size = naturalSize.applying(transform)
+      let duration = try await asset.load(.duration)
       let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.doubleValue
       return [
-        "durationMs": CMTimeGetSeconds(asset.duration) * 1000,
+        "durationMs": CMTimeGetSeconds(duration) * 1000,
         "width": abs(size.width),
         "height": abs(size.height),
         "fileSize": bytes,
@@ -72,29 +85,25 @@ public class ClipStudioModule: Module {
       }
     }
 
-    AsyncFunction("exportClip") { (uri: String, options: ExportOptions, promise: Promise) in
-      do {
-        try self.export(uri: uri, options: options, promise: promise)
-      } catch {
-        promise.reject("ERR_CLIP_EXPORT", String(describing: error))
-      }
+    AsyncFunction("exportClip") { (uri: String, options: ExportOptions) async throws -> String in
+      try await self.export(uri: uri, options: options)
     }
   }
 
   // MARK: - Export
 
-  private func export(uri: String, options: ExportOptions, promise: Promise) throws {
+  private func export(uri: String, options: ExportOptions) async throws -> String {
     let url = try Self.fileURL(uri)
     let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-    guard !asset.tracks(withMediaType: .video).isEmpty else { throw ClipStudioError.noVideoTrack }
+    guard !(try await asset.loadTracks(withMediaType: .video)).isEmpty else { throw ClipStudioError.noVideoTrack }
 
-    let durationMs = CMTimeGetSeconds(asset.duration) * 1000
+    let durationMs = CMTimeGetSeconds(try await asset.load(.duration)) * 1000
     let start = max(0, options.startMs)
     let end = min(options.endMs, durationMs)
     guard end > start else { throw ClipStudioError.invalidRange }
 
-    let filter = options.colorMatrix.flatMap(Self.colorMatrixFilter)
-    let reencode = filter != nil || options.precise
+    let matrix = options.colorMatrix.flatMap { $0.count == 9 ? $0 : nil }
+    let reencode = matrix != nil || options.precise
     let preset = reencode ? AVAssetExportPresetHighestQuality : AVAssetExportPresetPassthrough
     guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
       throw ClipStudioError.exportFailed("no export session for preset \(preset)")
@@ -109,24 +118,30 @@ public class ClipStudioModule: Module {
       start: CMTime(seconds: start / 1000, preferredTimescale: 600),
       end: CMTime(seconds: end / 1000, preferredTimescale: 600))
 
-    if let filter = filter {
+    if let m = matrix {
       // applyingCIFiltersWithHandler keeps the track's preferredTransform, so portrait
       // clips stay portrait.
       session.videoComposition = AVMutableVideoComposition(asset: asset) { request in
-        filter.setValue(request.sourceImage.clampedToExtent(), forKey: kCIInputImageKey)
-        let output = (filter.outputImage ?? request.sourceImage).cropped(to: request.sourceImage.extent)
-        request.finish(with: output, context: nil)
+        let source = request.sourceImage
+        let output = Self.applyMatrix(m, to: source.clampedToExtent()).cropped(to: source.extent)
+        request.finish(with: output, context: Self.ciContext)
       }
     }
 
-    session.exportAsynchronously {
-      switch session.status {
-      case .completed:
-        promise.resolve(out.absoluteString)
-      case .cancelled:
-        promise.reject("ERR_CLIP_EXPORT", "Export was cancelled")
-      default:
-        promise.reject("ERR_CLIP_EXPORT", session.error?.localizedDescription ?? "Unknown export error")
+    // The session is only read again inside its own completion handler.
+    let box = SessionBox(session)
+    return try await withCheckedThrowingContinuation { continuation in
+      box.session.exportAsynchronously {
+        let session = box.session
+        switch session.status {
+        case .completed:
+          continuation.resume(returning: out.absoluteString)
+        case .cancelled:
+          continuation.resume(throwing: ClipStudioError.exportFailed("cancelled"))
+        default:
+          continuation.resume(throwing: ClipStudioError.exportFailed(
+            session.error?.localizedDescription ?? "unknown error"))
+        }
       }
     }
   }
@@ -150,24 +165,25 @@ public class ClipStudioModule: Module {
     return generator
   }
 
-  /// A 3x3 row-major matrix becomes CIColorMatrix's R/G/B vectors.
-  private static func colorMatrixFilter(_ m: [Double]) -> CIFilter? {
-    guard m.count == 9, let filter = CIFilter(name: "CIColorMatrix") else { return nil }
+  /// A 3x3 row-major matrix as CIColorMatrix's R/G/B vectors.
+  private static func applyMatrix(_ m: [Double], to image: CIImage) -> CIImage {
     let v = m.map { CGFloat($0) }
-    filter.setValue(CIVector(x: v[0], y: v[1], z: v[2], w: 0), forKey: "inputRVector")
-    filter.setValue(CIVector(x: v[3], y: v[4], z: v[5], w: 0), forKey: "inputGVector")
-    filter.setValue(CIVector(x: v[6], y: v[7], z: v[8], w: 0), forKey: "inputBVector")
-    filter.setValue(CIVector(x: 0, y: 0, z: 0, w: 1), forKey: "inputAVector")
-    filter.setValue(CIVector(x: 0, y: 0, z: 0, w: 0), forKey: "inputBiasVector")
-    return filter
+    return image
+      .applyingFilter("CIColorMatrix", parameters: [
+        "inputRVector": CIVector(x: v[0], y: v[1], z: v[2], w: 0),
+        "inputGVector": CIVector(x: v[3], y: v[4], z: v[5], w: 0),
+        "inputBVector": CIVector(x: v[6], y: v[7], z: v[8], w: 0),
+        "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+        "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+      ])
   }
 
   private func writeJPEG(_ cg: CGImage, matrix: [Double]?, quality: Double) throws -> String {
     var image = cg
-    if let m = matrix, let filter = Self.colorMatrixFilter(m) {
+    if let m = matrix, m.count == 9 {
       let input = CIImage(cgImage: cg)
-      filter.setValue(input, forKey: kCIInputImageKey)
-      if let output = filter.outputImage, let rendered = ciContext.createCGImage(output, from: input.extent) {
+      let output = Self.applyMatrix(m, to: input)
+      if let rendered = Self.ciContext.createCGImage(output, from: input.extent) {
         image = rendered
       }
     }

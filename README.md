@@ -80,7 +80,7 @@ const punchy = multiply([1.1, 0, 0, 0, 1, 0, 0, 0, 0.95], saturation(1.2));
 ## Requirements
 
 - Expo SDK 53 or newer, development build
-- iOS 15.1+, Android 7.0+ (API 24)
+- iOS 16.4+, Android 7.0+ (API 24) — the same floor as Expo SDK 58
 
 ## Example app
 
