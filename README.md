@@ -39,6 +39,8 @@ import { ClipEditor } from 'expo-clip-studio';
 
 Props: `tools` (which tabs, in order: `['trim', 'cover', 'filter']`), `precise` (cut on exact frames, re-encodes), `doneLabel`, `theme`, `onError`.
 
+The editor fills its parent and does not pad for the notch or home indicator, so put it inside a `SafeAreaView` (the example app does this in a full-screen `Modal`).
+
 ## Or build your own UI
 
 ```ts
