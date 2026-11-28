@@ -1,5 +1,7 @@
 # expo-clip-studio
 
+[![npm](https://img.shields.io/npm/v/expo-clip-studio)](https://www.npmjs.com/package/expo-clip-studio) [![license](https://img.shields.io/npm/l/expo-clip-studio)](LICENSE) ![platforms](https://img.shields.io/badge/platforms-iOS%20%7C%20Android-lightgrey)
+
 Trim a video, pick its cover frame and add a colour filter, on iOS and Android, without FFmpeg.
 
 A native Expo module plus a ready-made editor screen. Use the screen as is, or build your own UI on the functions underneath.
